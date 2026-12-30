@@ -31,7 +31,7 @@ def project_root(cwd: str) -> str:
             if g.is_file():
                 m = re.match(r"gitdir: (.+)", g.read_text(encoding="utf-8", errors="replace"))
                 main = re.match(r"(.+)[/\\]\.git[/\\]worktrees[/\\]", m[1]) if m else None
-                return os.path.normpath(main[1]) if main else str(d)
+                return os.path.normpath(d / main[1]) if main else str(d)
         except OSError:
             break
     return os.path.normpath(cwd)

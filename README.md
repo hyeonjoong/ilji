@@ -88,7 +88,7 @@ Keys, tokens and passwords of common forms are replaced with `[hidden]` before a
 
 ## What was tested
 
-- 71 tests on macOS with Python 3.14. The time sums were worked out by hand: pauses, midnight, both clock changes of New York in 2026, two sessions at once, a resumed session with copied history, subagents.
+- 78 tests on macOS with Python 3.14. The time sums were worked out by hand: pauses, midnight, both clock changes of New York in 2026, two sessions at once, a resumed session with copied history, subagents.
 - Files that were kept, changed, deleted, renamed, or edited without the records holding the whole text. Commits that were amended away, never existed, were made outside the records, by someone else, or in another project.
 - Three processes adding the same day to one diary at the same moment, 12 times: one entry each time, and the text before it untouched.
 - One real run: a Claude Haiku agent wrote three files and committed them. Then one file was changed and one renamed by hand, and the diary showed both. The run also uncovered two bugs, a commit shown under the wrong project and short files not recognised after a rename. Both have tests now.

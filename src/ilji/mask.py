@@ -17,6 +17,11 @@ NAMED = re.compile(
     r"(\"[^\"\n]{0,500}\"|'[^'\n]{0,500}'|\S{4,})",
     re.I,
 )
+OPTION = re.compile(
+    r"((?<![\w-])--[\w-]{0,40}(?:password|passwd|passphrase|secret|token|api-?key|access-?key)[ ]{1,3})"
+    r"(\"[^\"\n]{1,500}\"|'[^'\n]{1,500}'|(?!(?:flag|option|argument|value|is|and|or)\b)[^\s\"'\uac00-\ud7a3-]\S{3,})",
+    re.I,
+)
 BLOCK = "-----BEGIN "
 
 
@@ -49,6 +54,7 @@ def mask(text: str) -> str:
     text = KEYS.sub(HIDDEN, text)
     text = BEARER.sub(_bearer, text)
     text = LOGIN.sub(f"://{HIDDEN}@", text)
+    text = OPTION.sub(lambda m: m[1] + (m[2][0] + HIDDEN + m[2][0] if m[2][0] in "\"'" else HIDDEN), text)
     return NAMED.sub(_named, text)
 
 

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "ilji"
-version = "0.1.0"
+version = "0.1.1"
 description = "A work diary from Claude Code records and git, with every file and commit checked against the disk."
 readme = "README.md"
 license = "MIT"

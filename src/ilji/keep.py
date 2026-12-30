@@ -8,6 +8,12 @@ import shlex
 import shutil
 import sys
 from pathlib import Path
+from typing import BinaryIO
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 
 class KeepError(Exception):
@@ -27,18 +33,38 @@ def _copy(file: Path, old: bytes) -> Path:
         n += 1
 
 
+def _lock(f: BinaryIO) -> bool:
+    """Hold the diary until it is closed. The system lets go by itself after a crash. False when another process holds it."""
+    if os.name == "nt":
+        f.seek(2**30)  # a locked byte cannot be read by others, so take one far behind the text
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return False
+        return True
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    except OSError:
+        pass  # some network folders have no locks
+    return True
+
+
+def _write(f: BinaryIO, data: bytes) -> None:
+    while data:  # an unbuffered write may take only a part
+        data = data[f.write(data) :]
+
+
 def append(file: Path, key: str, text: str) -> Path | None | bool:
     """False when the entry is already there, else the path of the copy, or None for a new file."""
     begin, end = f"<!-- ilji {key} begin -->", f"<!-- ilji {key} end -->"
     if not file.parent.is_dir():
         raise KeepError(f"The folder {file.parent} does not exist.")
-    lock = file.with_name(file.name + ".ilji-lock")
-    try:
-        os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-    except FileExistsError:
-        raise KeepError(f"Another ilji seems to be writing to {file}. If none is running, delete {lock} and try again.") from None
-    try:
-        old = file.read_bytes() if file.exists() else b""
+    with file.open("ab", buffering=0) as f:
+        if not _lock(f):
+            raise KeepError(f"Another ilji is writing to {file}. Try again in a moment.")
+        old = file.read_bytes()
         try:
             old.decode("utf-8")
         except UnicodeDecodeError:
@@ -53,11 +79,12 @@ def append(file: Path, key: str, text: str) -> Path | None | bool:
             entry = ("\n" if old.endswith(b"\n") else "\n\n") + entry
         if b"\r\n" in old:
             entry = entry.replace("\n", "\r\n")
-        with file.open("ab") as f:
-            f.write(entry.encode("utf-8", "replace"))
+        try:
+            _write(f, entry.encode("utf-8", "replace"))
+        except OSError:
+            f.truncate(len(old))  # half an entry would be taken for a whole one next time
+            raise
         return copy
-    finally:
-        lock.unlink(missing_ok=True)
 
 
 def program() -> list[str]:

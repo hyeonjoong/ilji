@@ -12,7 +12,7 @@ from pathlib import Path
 from .times import epoch
 
 NOISE = ("system-reminder", "user-prompt-submit-hook", "local-command-caveat", "local-command-stdout", "local-command-stderr")
-NOISE += ("command-message", "ide_opened_file", "ide_selection", "bash-stdout", "bash-stderr")
+NOISE += ("command-message", "ide_opened_file", "ide_selection", "bash-input", "bash-stdout", "bash-stderr")
 NOT_TYPED = ("<task-notification", "<teammate-message", "<agent-message", "<cross-session-message", "Caveat: The messages below", "This session is being continued from")
 STOPPED = "[Request interrupted by user"
 
@@ -239,13 +239,15 @@ def read(file: Path, lo: float, hi: float, gap: float, seen: set[str], people: b
                 last_at, s.last_uuid = at, uuid
                 if text:
                     s.last = "unanswered"
+                    if kind == "user":
+                        open_calls.clear()  # the person went on, so a call without a result was lost in a crash
                 elif _words((d.get("message") or {}).get("content") if isinstance(d.get("message"), dict) else "").startswith(STOPPED):
                     s.last = "interrupted"
                 elif d.get("isApiErrorMessage"):
                     s.last = "error"
                 elif kind == "assistant":
                     s.last = ""
-                elif s.last not in ("interrupted", "error"):
+                elif s.last not in ("interrupted", "error") and not d.get("isMeta"):
                     s.last = "unanswered" if result else ""  # a tool had finished, but the agent did not say anything after it
             for x in _parts(d) if kind == "user" else []:
                 if x.get("type") != "tool_result":

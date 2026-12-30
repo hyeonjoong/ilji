@@ -58,9 +58,11 @@ def test_append_refuses(world, tmp_path, capsys):
     assert world.run(DAY, "--append", str(f)) == 1
     assert "not UTF-8" in capsys.readouterr().err and f.read_bytes() == "일지".encode("cp949")
     assert world.run(DAY, "--append", str(world.base / "no" / "d.md")) == 1
-    (world.base / "b.md.ilji-lock").touch()
-    assert world.run(DAY, "--append", str(world.base / "b.md")) == 1
-    assert "Another ilji" in capsys.readouterr().err and not (world.base / "b.md").exists()
+    b = world.base / "b.md"
+    with b.open("ab") as other:
+        keep._lock(other)
+        assert world.run(DAY, "--append", str(b)) == 1
+    assert "Another ilji" in capsys.readouterr().err and b.read_bytes() == b""
 
 
 def test_a_day_that_is_not_over(world, capsys):
@@ -151,3 +153,30 @@ def test_the_copy_is_as_private_as_the_diary(tmp_path):
     f.chmod(0o600)
     copy = keep.append(f, "1", "x")
     assert copy.stat().st_mode & 0o777 == 0o600
+
+
+def test_a_crash_leaves_no_lock(tmp_path):
+    """Up to 0.1.0 a lock file stayed behind and had to be deleted by hand."""
+    f = tmp_path / "d.md"
+    f.write_text("a\n", encoding="utf-8")
+    code = "import os, sys; from ilji import keep; f = open(sys.argv[1], 'ab'); keep._lock(f); os._exit(9)"
+    assert subprocess.run([sys.executable, "-c", code, str(f)]).returncode == 9
+    (tmp_path / "d.md.ilji-lock").touch()  # one left by 0.1.0
+    keep.append(f, "1", "x")
+    assert f.read_text(encoding="utf-8") == "a\n\n<!-- ilji 1 begin -->\nx\n<!-- ilji 1 end -->\n"
+
+
+def test_half_an_entry_is_taken_back(tmp_path, monkeypatch):
+    """With half an entry in the file, the next run would take the day for written."""
+    f = tmp_path / "d.md"
+    f.write_text("a\n", encoding="utf-8")
+
+    def full_disk(file, data):
+        file.write(data[:30])
+        file.flush()
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(keep, "_write", full_disk)
+    with pytest.raises(OSError):
+        keep.append(f, "1", "x")
+    assert f.read_bytes() == b"a\n"

@@ -114,3 +114,13 @@ def test_commits_in_a_project_left_out_are_not_mentioned(world, git, text):
     s.ask(f"{DAY}T09:00:00", "Work in two places")
     s.tool(f"{DAY}T10:00:00", "Bash", {"command": f'cd "{secret}" && git commit -m z'}, git("commit", "--allow-empty", "-m", "Quiet words"))
     assert "Quiet words" in text(DAY) and "Quiet words" not in text(DAY, "--exclude", "shop")
+
+
+def test_worktree_with_a_relative_link(world, git, report):
+    """git 2.48 can write the way to the main repository as a relative path."""
+    git("commit", "--allow-empty", "-m", "Start")
+    tree = world.base / "tree"
+    git("worktree", "add", str(tree), "-b", "side")
+    (tree / ".git").write_text("gitdir: ../work/shop/.git/worktrees/tree\n", encoding="utf-8")
+    world.session("a", cwd=tree).ask(f"{DAY}T09:00:00", "Work in the side branch")
+    assert [p["root"] for p in report(DAY)["projects"]] == [str(world.project)]

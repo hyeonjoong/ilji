@@ -168,7 +168,7 @@ def test_hostile_text_is_fast():
     n = 300_000
     texts = ["\n" * n, " " * n, "a" * n, "1:2 " * (n // 4), "[main " * (n // 6), "<system-reminder>" * (n // 17), "cd " * (n // 3), "git " * (n // 4), "-----BEGIN PRIVATE KEY" * (n // 22)]
     texts += ["token=" * (n // 6), "token=\"" * (n // 7), "password " * (n // 9), "basic " * (n // 6), "\x1b[" * (n // 2)]
-    texts += ["eyJ" * (n // 3), "://a:" * (n // 5)]
+    texts += ["eyJ" * (n // 3), "://a:" * (n // 5), "--token " * (n // 8), "-" * n, "--password \"" * (n // 12)]
     start = time.perf_counter()
     for t in texts:
         mask.mask(t)
@@ -179,3 +179,44 @@ def test_hostile_text_is_fast():
         check.folders_of(t, "x") if len(t) < 1000 else list(check.MOVES.finditer(t))
         check.links_in("gh pr create gh release create", t)
     assert time.perf_counter() - start < 10
+
+
+def test_work_that_went_on_after_a_lost_tool_call_is_finished(world, report):
+    """A crash can leave a tool call without a result. The session was resumed and answered, so nothing is open."""
+    s = world.session()
+    s.ask(f"{DAY}T09:00:00", "Draw the chart of the month")
+    s.add("assistant", f"{DAY}T09:01:00", [{"type": "tool_use", "id": "lost", "name": "Bash", "input": {"command": "sleep 9"}}])
+    s.ask(f"{DAY}T09:05:00", "Please go on with the chart")
+    s.write(f"{DAY}T09:06:00", world.project / "chart.svg", "<svg></svg>\n")
+    s.say(f"{DAY}T09:07:00")
+    p = report(DAY)["projects"][0]
+    assert p["unfinished"] == [] and len(p["again"]) == 1
+
+
+def test_a_note_of_the_program_is_not_an_answer(world, report):
+    """Claude Code adds such a record right after a message with a picture."""
+    s = world.session()
+    s.ask(f"{DAY}T09:00:00", "Draw the chart like this picture")
+    s.write(f"{DAY}T09:01:00", world.project / "chart.svg", "<svg></svg>\n")
+    s.say(f"{DAY}T09:02:00")
+    s.ask(f"{DAY}T09:03:00", "And the legend like this one")
+    s.ask(f"{DAY}T09:03:00", "[Image: source: legend.png]", isMeta=True)
+    p = report(DAY)["projects"][0]
+    assert [(u["kind"], u["text"]) for u in p["unfinished"]] == [("unanswered", "And the legend like this one")] and p["again"] == []
+
+
+def test_shell_commands_typed_by_the_person_are_not_requests(world, report):
+    s = world.session()
+    s.ask(f"{DAY}T09:00:00", "<bash-input>git status</bash-input>")
+    s.ask(f"{DAY}T09:00:01", "<bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>")
+    s.ask(f"{DAY}T09:01:00", "Sort the table by name")
+    s.say(f"{DAY}T09:02:00")
+    p = report(DAY)["projects"][0]
+    assert [a["text"] for a in p["asks"]] == ["Sort the table by name"] and p["unfinished"] == []
+
+
+def test_mask_hides_values_of_command_options():
+    assert mask.mask("mysql --password hunter2xyz --host db") == "mysql --password [hidden] --host db"
+    assert mask.mask("run --api-key 'two words' --db-token abcdefgh") == "run --api-key '[hidden]' --db-token [hidden]"
+    for plain in ("use --password --verbose", "a password manager", "--password-file notes.txt"):
+        assert mask.mask(plain) == plain
